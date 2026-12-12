@@ -1,0 +1,527 @@
+\documentclass[10pt,twocolumn]{article}
+
+% use the oxycomps style file
+\usepackage{oxycomps}
+\usepackage{url} 
+
+% usage: \fixme[comments describing issue]{text to be fixed}
+% define \fixme as not doing anything special
+\newcommand{\fixme}[2][]{#2}
+% overwrite it so it shows up as red
+\renewcommand{\fixme}[2][]{\textcolor{red}{#2}}
+% overwrite it again so related text shows as footnotes
+%\renewcommand{\fixme}[2][]{\textcolor{red}{#2\footnote{#1}}}
+
+% read references.bib for the bibtex data
+\addbibresource{references.bib}
+
+% include metadata in the generated pdf file
+\pdfinfo{
+    /Title (Demand Prediction and Order Suggestion at the Green Bean)
+    /Author (Sophie Haak)
+}
+
+% set the title and author information
+\title{The Occidental Computer Science Comprehensive Project: \\ Demand Prediction and Order Suggestion at the Green Bean}
+\author{Sophie Haak}
+\affiliation{Occidental College}
+\email{}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction and Problem Context}
+Small businesses like independent coffee shops face persistent inventory management challenges: ordering across multiple suppliers with different lead times, working with constrained storage space, and lacking the data or staff to order supplies systematically. While large retailers deploy sophisticated enterprise resource planning systems and have dedicated supply chain teams, a small coffee shop's purchasing manager typically relies on intuition, static ordering guides, and experience accumulated over time.
+
+The Green Bean is a student run coffee shop at Occidental College, operating under Campus Dining. Milk is an ingredient used in most of its drinks. This essential ingredient is bought as dairy (whole, non-fat, and heavy cream) and non-dairy (oat, soy, and coconut) from three suppliers with different order days and delivery times. Orders are placed every few days using either a static ordering guide from the previous product purchasing manager or the current purchasing manager's judgment. According to the purchasing manager, stockouts are a consistent issue at the cafe, although the exact frequency has not been documented. The current method of placing orders is unreliable because of the shop's setting on a college campus. Roughly a quarter of the customer base and student staff, including the product purchasing manager, turns over every year, causing substantial shifts in demand year to year and a reset on acquired intuition. For example, non-dairy milk use in Fall 2026 was 21\% lower than in Fall 2025.
+
+Being a student-run campus coffee shop also posed challenges for the implementation of a data-driven alternative. The shop had no record of inventory or milk usage. Its point-of-sale (POS) recorded drink type and generalized add-on charges, but not specific ingredients. Additionally, daily transaction logs could only be exported one day at a time by either Campus Dining management or myself, and student information had to be removed before the exported data could be shared. Converting the charges in a transaction into milk ounces used requires recipes the Green Bean had not previously written down as well as inferring information not specified on the receipt, namely, the temperature of the drink. Finally, demand forecasts had to be turned into orders that account for three different supplier's schedules. 
+
+This project builds a pipeline from raw POS logs to daily, supplier-specific order suggestions, prioritizing utility to the Green Bean over generalizability. Its contributions are:
+\begin{itemize}
+  \item a daily milk-use dataset for 2025--26 (176 operating days) and fall
+        2026 (36 days), built from about 104{,}000 receipts with recipe rules
+        developed with the shop's managers and checked against a year of
+        supplier invoices;
+  \item a comparison of moving-average, same-weekday-average, and random forest
+        forecasts, evaluated walk-forward on 2025--26 and on an unseen fall
+        2026 term;
+  \item an order suggestion tool that combines forecasts, safety stock, and
+        supplier schedules, evaluated by replaying the 2025--26 year.
+\end{itemize}
+
+\section{Technical Background}\label{sec:background}
+This project compares moving average and random forest regressor models for demand prediction. Demand prediction is the process of estimating how much of a product customers will want or use in the future. It is practiced in a wide range of fields including but not limited to transportation, food service, and electricity. There are three main classes of methods of demand prediction: qualitative, time-series analysis, and machine learning \cite{chen2026demand}. For this project, I use both time-series analysis and machine learning methods. 
+
+Time-series analysis is the process of using historical, time-stamped data to make predictions. This project uses moving average and day-of-week average models. A standard moving average model has a set lookback window that it averages the values of to make a prediction. For example, for any given day, averaging the demand in ounces for the past 7 days would be considered a 7-day moving average model. A day-of-week average model has a set lookback window as well, but only considers values of days that are the same day of the week as the day that is being predicted. Moving average models, and time-series analysis methods generally, work best in stable-demand contexts that do not have known drivers of demand \cite{chen2026demand}. In problem contexts with unstable demand, a moving average flattens volatility in its prediction, likely overestimating demand on days with low demand after a history of high demand and underestimating demand on days with high demand after a history of days with low demand.
+
+Machine learning is a branch of artificial intelligence where computer systems learn patterns from data to make predictions or decisions without being explicitly programmed with step-by-step rules. The machine learning model used for this project was a random forest regressor, an ensemble of regression decision trees. A regression decision tree predicts a number by asking a sequence of yes/no questions about a day's features, such as ``is the weekday Saturday?'' or ``is the high temperature above 80\textdegree F?''. During training, each question is chosen to split the training days into two groups whose demand values are as similar as possible, and splitting continues until a group, or leaf, is too small to split further. The tree's prediction for a new day is the mean demand of the training days in the leaf the day falls into. A single deep tree fits its training days closely and generalizes poorly. A random forest trains many trees, each on a bootstrap sample of the training days (drawn with replacement), and averages their predictions, which lowers the variance of the prediction without much added bias \cite{Breiman2001RF}. Two properties are of particular importance for this project. First, a minimum leaf size limits how few days a prediction can rest on, which reduces overfitting on a small data set. Second, every prediction is an average of demand values seen in training, so a random forest cannot predict outside the range of its training data. Because of this, if demand moves to a new level, the forest will continue to predict the old one.
+
+\section{Prior Work}
+
+\subsection{Forecasting methods and context fit}
+A wide range of statistical and machine learning methods has been applied to demand forecasting, from exponential smoothing and ARIMA to random forests and recurrent networks. The accuracy of a method depends on how well it fits the data and the setting more than on its sophistication. Makridakis et al. report that statistical methods systematically outperformed machine learning on univariate series \cite{Makridakis2018ForecastingMethods}, and Cerqueira et al. show that this comparison depends on series length \cite{Cerqueiral2019TimesSeriesForecasting}. A food service context adds complexity through perishability, since products must be ordered before demand is known and unsold stock is wasted. Deep reinforcement learning has been applied to perishable and food-sector inventory \cite{Dhivya_G.Thailambal_2025, AbdElwahab_ElGazzar_Mahhar_Kader_2025, Nomura_Liu_Nishi_2023}, but Dhivya and Thailambal's framework depends on a large public dataset and multi-echelon structure \cite{Dhivya_G.Thailambal_2025}, and AbdElwahab et al. report simulation results for food SMEs \cite{AbdElwahab_ElGazzar_Mahhar_Kader_2025}. Neither setting resembles a single shop with a short history, which is the situation this project addresses.
+
+\subsection{Short histories and simple baselines}
+Heavier models often underperform on short histories \cite{MuhammadWeeklySalesForecasting2026}. Moving averages handle steady demand well but lag when sales are volatile \cite{AzzahraSARMIA, MuhammadWeeklySalesForecasting2026}. Several coffee-shop studies compare these baselines with more complex models. Sudirman et al. compare Prophet and LSTM for coffee-shop net sales under seasonal uncertainty \cite{DiryanaSudirman2025CustomerDP}, and a thesis on coffee-shop sales compares Prophet, ARIMA, LSTM, and random forest \cite{Jitjakool2024SalesAnalysis}. Nakatsuka shows that a moving-average method with day-of-week variable selection can outperform existing methods for daily-delivered dairy products \cite{Nakatsuka2024DailyDelivery}. Taken together with the length argument above, these studies justify reporting a moving-average baseline alongside the random forest, rather than treating the more complex model as the default.
+
+\subsection{Drivers of demand: calendar and weather}
+Calendar and weather effects are consistent across food-service studies. Campus canteen and refectory models use weather, holidays, timetables, and calendar effects as inputs \cite{Derya2022UniversityRefectory, Pereira2018Masters}, and a German fast-food study trains on weather, holidays, and events \cite{Groene2023MLSalesFoodSales}. Random forests have performed well on short-term load forecasting when calendar variables are included \cite{Dudek2022RFShortTerm}, and special-day load models show that holidays need their own treatment \cite{arora2018rulebased}. This supports testing weekday, term structure, and weather as potential drivers of demand in this project.
+
+\subsection{Public benchmarks and local data}
+Public retail datasets have limitations for perishable forecasting. Existing benchmarks often use daily or weekly aggregates that obscure intraday demand \cite{wang2025FreshRetailNet}. FreshRetailNet-50K addresses this with hourly data for 50,000 store-product series, but its history covers 90 days \cite{wang2025FreshRetailNet}. This project uses fewer series and a single location in exchange for real demand patterns at the shop.
+
+\subsection{Existing inventory tools}
+Restaurant inventory software deducts ingredients using recipes. Supy, an AI-powered back-of-house software platform for multi-branch restaurant groups, maps POS modifiers to recipe rules and applies them when sales are imported \cite{supy2025}. Restaurant365, a cloud-based, all-in-one restaurant management software platform, cautions that linking a modifier to a single recipe produces inaccurate usage \cite{r365}. These tools assume a configured menu and modifier mapping. The project's receipt parser follows the same recipe-deduction logic but must infer those links from receipt text.
+
+\subsection{Interpretability and adoption}
+Interpretability and ease of implementation matter as much as raw accuracy for adoption \cite{MuhammadWeeklySalesForecasting2026, DiryanaSudirman2025CustomerDP}. Stakeholder participation is a recurring gap between responsible-AI guidance and practice \cite{Kallina_Bohne_Singh_2025}, and algorithmic accountability requires that the people affected can understand decisions \cite{Martin_2019}. Interpretability was prioritized in this project's models, random forests with feature-importance outputs and moving averages that staff can check by hand.
+
+\section{Methods}
+
+\subsection{Data Collection}
+\subsubsection{Transaction Logs}
+Business-specific data was collected from the Green Bean, rather than relying on public retail datasets such as the FreshRetailNet-50K dataset used in \cite{Dhivya_G.Thailambal_2025}, to prioritize task-specific optimization over generalizability. While large public datasets provide scale, they may not reflect the actual demand dynamics of a small campus coffee shop.
+
+The two main data sources that were initially considered were inventory records and transaction logs. Inventory data was initially appealing because changes in stock levels offer a straightforward proxy for product demand. However, the Green Bean did not conduct regular inventory counts. Only a single end-of-year inventory from the 2024–2025 school year was readily available with no comparable prior records to measure against. Without multiple inventory snapshots it is impossible to infer consumption rates, so this avenue was abandoned.
+
+For transaction logs, Campus Dining initially suggested monthly summary reports aggregating sales by item. These records were suggested because they did not contain any sensitive information, beyond the Green Bean’s revenue, and only required 12 reports to cover the year of data that was being aimed for. This was desirable because all reports must be downloaded one at a time. However, monthly totals lack the granularity needed to identify relevant demand patterns such as time-of-day and day-of-week variation and seasonal shifts. For daily-delivered products, like milk in this context, forecasts have historically been built around day-of-week demand patterns \cite{Nakatsuka2024DailyDelivery}. After ruling out the monthly sums, the existence of daily transaction logs was confirmed, but access was initially blocked by customer privacy concerns, as the logs contained student names and account information. To resolve the privacy concern, I developed a Python script to automatically detect and remove sensitive rows from the exported Excel files. The script deletes every row containing a customer name or account balance. Establishing a relationship with Campus Dining and downloading the first 28 transaction logs was done during my Junior Colloquium mini-project. Figure ~\ref{fig:daily-log} shows a sample of what a daily log looks like.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{daily-log.png}
+    \caption{A sample of a cleaned daily transaction log from the Green Bean, with sensitive student information removed.}
+    \label{fig:daily-log}
+\end{figure}
+
+In total, 178 daily transaction logs were exported, one per operating day from September 1, 2025 to May 3, 2026, containing about 104{,}000 receipts and 322{,}000 item lines. Two days, February 11 and April 21, 2026, had only 10 and 7 transactions and were excluded as likely closures, leaving 176 operating days. Another 36 logs, one for every day from September 1 to October 6, 2026 (about 19{,}500 receipts), were held out as a test set; September 25 was an early closure. The Green Bean is open seven days a week during term and was closed for fall break (October 11--14, 2025), Thanksgiving (November 26--29), winter break (December 7, 2025 -- January 25, 2026), and spring break (March 7--15, 2026).
+
+\subsubsection{Order Invoices}
+The Green Bean buys whole milk, nonfat milk, and heavy cream from Driftwood; oat milk from LAD; and soy and coconut milk from Reliant. Driftwood and Reliant orders are placed through online portals that keep invoices. 115 invoices from the 2025-2026 school year were downloaded (74 Driftwood, 41 Reliant). LAD orders are placed by email, so its 45 order email threads were collected instead, of which 42 contained orders. These records were used to split forecasts between milk
+types and to calibrate the estimated ounces.
+
+\subsubsection{Additional Data}
+In addition to transaction logs and order invoices, temperature and temporal academic information were also captured for their potential effect on demand. The high and low temperature at Occidental College of each operating day was acquired through the Open-Meteo Historical Weather API. The date ranges of each semester and break were recorded as a CSV and taken from Occidental College's 2025-2026 and 2026-2027 Academic Calendar websites.
+
+\subsection{Data Pre-Processing}
+Recipes to convert drink types to milk ounces used were developed in collaboration with the Green Bean's product purchasing manager. For each drink using milk sold at the Green Bean, the product purchasing manager simulated making the drink, poured the milk into a measuring cup, and reported the value in ounces to me. Beyond type drink (e.g. latte), recipes were also split by size and temperature of drink. These recipes are documented in Table ~\ref{tab:milk-rules-compact}. 
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\caption{Milk (oz) by drink, temperature, and size.}
+\label{tab:milk-rules-compact}
+\begin{tabular}{llccc}
+\toprule
+Drink & Version & S & M & L \\
+\midrule
+Cappuccino & Hot & 8 & 10 & N/A \\
+Macchiato & Hot & 6 & N/A & N/A \\
+Steamer & Hot & 12 & 16 & N/A \\
+Tea Latte & Hot & 6 & 8 & N/A \\
+Hot Chocolate & Hot & 12 & 16 & N/A \\
+\midrule
+Latte& Hot & 12 & 14 & N/A \\
+ & Cold & 5 & 6 & 9 \\
+Caramel Macchiato& Hot & 12 & 14 & N/A \\
+ & Cold & 5 & 6 & 9 \\
+Chai Latte & Hot & 4 & 5 & N/A \\
+ & Cold & 3 & 4 & 6 \\
+Matcha Latte & Hot & 12 & 14 & N/A \\
+ & Cold & 5 & 6 & 9 \\
+Mocha & Hot & 12 & 14 & N/A \\
+ & Cold & 5 & 6 & 9 \\
+\midrule
+Green Dynamite& Blended & 6 & 8 & 12 \\
+Smoothie\footnotemark & Blended & 0 & 0 & 0 \\
+Plain Tea\footnotemark[\value{footnote}] & Hot & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\footnotetext{No milk by default. A Non Dairy Milk charge adds 3.5 oz of non-dairy milk to a smoothie and 0.5 oz to a tea.}
+
+Coffee and other drinks without milk (cold brew, Americano, lemonade, sodas, and others) have no base milk, but a Non Dairy Milk charge on them adds a 0.5 oz splash and an Einspanner charge adds heavy cream.
+Receipts list drinks and add-on charges in the order they were rung, without specifying which charge belongs to which drink. The parser applies these rules:
+\begin{itemize}
+  \item Each modifier (Size Upgrade, Non Dairy Milk, Einspanner) belongs to the nearest drink above it on the receipt. Syrups, espresso shots, and food do not change this.
+  \item The number of Size Upgrade charges gives the size: none is small, one medium, two large.
+  \item A Non Dairy Milk charge replaces the drink's dairy ounces with the same amount of non-dairy milk.
+  \item An Einspanner charge adds 3 oz of heavy cream; the drink's milk is unchanged.
+  \item Drinks served hot or iced (lattes, mochas, chai and matcha lattes, caramel macchiatos) are known to be iced if they have two size upgrades (only iced drinks come in large) or an Einspanner. Otherwise, the temperature is unknown and the iced recipe is used.
+\end{itemize}
+
+Iced drinks use about half the milk of hot ones because ice takes up a large portion of the cup. About 77\% of hot-or-iced drinks have an unknown temperature, and they account for 62\% of all estimated milk ounces. Supplier orders support the iced default. Had these drinks been treated as hot, estimated dairy use would rise by about two thirds, to about 1.6 times the dairy the Green Bean actually bought. 
+
+Most receipts follow the typical pattern of a drink followed by its modifiers, but several patterns needed rules of their own (counts are from 2025-2026 school year):
+\begin{itemize}
+  \item \textbf{Modifiers before the drink} (3{,}915 modifiers): rung before
+        any drink on the receipt, they go to the first drink below them.
+  \item \textbf{Identical drinks rung together} (916 groups, 1{,}892 drinks):
+        ``Latte, Latte, Size Upgrade, Size Upgrade, Non Dairy Milk, Non Dairy
+        Milk'' is two drinks sharing the modifiers that follow them. Modifiers
+        are split evenly; when they don't divide evenly (346 groups), the extra
+        ones go to the first drinks.
+  \item \textbf{More size upgrades than sizes} (166 drinks): treated as
+        misclicks; the drink gets its largest size. A Tea Latte or Hot
+        Chocolate with two upgrades is a large iced drink (132), since those
+        drinks have only two hot sizes.
+  \item \textbf{Repeated charges on one drink}: a second Einspanner is counted
+        once (77 drinks). A second Non Dairy Milk charge goes to the nearest
+        drink on the receipt without one (89 drinks), because these are
+        usually group orders.
+  \item \textbf{Modifiers with no drink on the receipt}: an Einspanner still
+        adds 3 oz of cream (90); a Non Dairy Milk charge counts nothing (141),
+        because no drink it could belong to was found.
+\end{itemize}
+Figure ~\ref{fig:sankey} shows the ounces per day in each category at every stage of the milk ounceage approximation process in an average day.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{sankey.png}
+    \caption{Converting transaction charges to milk ounces, in an average day.}
+    \label{fig:sankey}
+\end{figure}
+
+Daily totals of dairy, non-dairy, and heavy cream ounces were then summed for each operating day. These daily totals are the targets for every forecasting model.
+
+\subsection{Demand Forecasting}
+Demand forecasting was executed using moving average and random forest regressor models. All models, except for current year dow\_3, were trained or defined using exclusively 2025-2026 data. The other Fall 2026 variants were fixed and their predictions saved before any Fall 2026 milk total was examined, then scored once.
+
+\subsubsection{Moving Average}
+Three standard moving average and three day-of-week moving average models were compared across the 155 day 2025-2026 academic year walk-forward test set from September 22, 2025 to May 3, 2026. The standard moving average models, referred to as ma\_7, ma\_14, ma\_21, averaged the daily ounces used per milk type for the previous 7, 14, and 21 operating days respectively. The day-of-week moving average models, referred to as dow\_1, dow\_2, dow\_3, averaged the daily ounces used per milk type on the same weekday in the last 1, 2, and 3 weeks respectively. dow\_3 is illustrated in \[
+\hat{y}_d = \frac{1}{3}\sum_{w=1}^{3} y_{d-7w}
+\] for future reference.
+
+Two more day-of-week moving averages, dow\_4 and dow\_5, with longer lookback windows were tested on a smaller subset of the 2025-2026 walk-forward test set.  
+
+\subsubsection{Random Forest Regressor}
+Three random forest variants, RF-A, RF-B, and RF-C, were trained once on all 176 operating days of 2025-2026. Each variant is a separate forest for each milk category. All forests used 500 trees, a minimum of 3 days per leaf, and a fixed random seed. Every other setting was left at its scikit-learn default, and no hyperparameters were tuned. The features are cumulative (Table~\ref{tab:rf-features}), so comparing neighboring variants shows what each added feature contributes.
+
+RF-A uses only the calendar: the weekday (coded 0--6), the term (fall or spring), the week of term (week 1 is the Monday--Sunday week containing the term's first day), and the days since the last break and until the next one, taken from the academic calendar. RF-B adds the day's observed high and low temperature. RF-C adds the time-of-day split: the share of the day's milk ounces sold before 10 am, between 10 am and 2 pm, and after 2 pm. A day's split is not known until the day is over, so training days use their own split, while
+Fall 2026 days use the split of their matched Fall 2025 day.
+
+\begin{table}[htbp]
+\centering
+\caption{Features by model (cumulative).}
+\label{tab:rf-features}
+\small
+\begin{tabular}{lccc}
+\toprule
+Feature & RF-A & RF-B & RF-C \\
+\midrule
+Weekday, term, week of term & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+Days since/until break & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+Daily high/low temperature & & $\checkmark$ & $\checkmark$ \\
+Time-of-day demand split & & & $\checkmark$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Fall 2026 Protocol}
+Each day in the Fall 2026 test set is matched to the day in Fall 2025 with the same week of term and weekday. In addition to the Random Forest models, two day-of-week moving average models were tested on Fall 2026. The first, dow\_3 last year, averaged the same weekday in the three weeks before the matched day in Fall 2025, or as many of those weeks as existed; in the first open week it used the matched day itself. The second, dow\_3 current year, averaged the 3 previous same weekdays in Fall 2026. Because it needs three weeks of Fall 2026 history, all five models were compared on the 16 days from September 21 to October 6, and the four last-year models were also scored on all 36 days.
+
+\subsection{Order Suggestions}
+Each supplier has its own set of order days, lead time, and order minimums, depicted in Table ~\ref{tab:suppliers}.
+
+\begin{table}[htbp]
+\centering
+\caption{Supplier ordering and delivery schedules.}
+\label{tab:suppliers}
+\small
+\begin{tabular}{p{1.3cm}p{2.0cm}p{1.5cm}p{1.5cm}}
+\toprule
+Supplier & Products & Order days & Delivery \\
+\midrule
+LAD & Oat milk & Mon--Thu, before 4pm & Next day; no weekend delivery \\
+\midrule
+Reliant & Coconut, Soy & Tue, Fri & Thu, Tue \\
+\midrule
+Driftwood & Whole, Nonfat, Heavy Cream & Sun, Mon, Wed, Thu & Next day; no Wed or weekend delivery \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The tool suggests an order for each product (whole, nonfat, heavy cream, oat, soy, coconut) on each of its supplier's order days. Product forecasts are the category's dow\_3 forecast multiplied by the product's share and the category's
+calibration factor. Shares come from the 2025--26 ordered ounces: whole 86.8\% and nonfat 13.2\% of dairy; oat 77.9\%, soy 16.4\%, and coconut 5.7\% of non-dairy. Calibration factors are ordered ounces divided by estimated ounces
+over each term, excluding its first open week: 1.07 for dairy, 1.36 for non-dairy, and 1.04 for heavy cream. The factors were nearly equal in the fall and spring semester.
+
+An order placed today arrives on the supplier's next delivery day and must last until the following delivery arrives. Let $L$ be today plus the open days before arrival, $C$ the open days from arrival up to the next arrival, and $S$
+the stock counted today. The order is
+\[
+Q = \max\!\Big(0,\;
+\underbrace{\textstyle\sum_{d \in C} \hat{y}_d}_{\text{demand covered}}
++ SS_k
+- \max\!\big(0,\; \underbrace{\textstyle S - \sum_{d \in L} \hat{y}_d}_{\text{stock left at arrival}}\big)
+\Big),
+\]
+where $k = |L| + |C|$ is the number of open days from today through the last
+day the order covers. Closed days are forecast as zero.
+
+Safety stock comes from dow\_3's walk-forward errors on 2025--26. For each window of $k$ consecutive open days, the errors (actual minus forecast) were summed; $SS_k$ is the 90th percentile of these sums, so it would have covered the forecast shortfall in 90\% of past $k$-day windows:
+\[
+SS_k = \max\!\left(0,\; P_{90}\left\{ \sum_{j=0}^{k-1} \left( y_{t+j} - \hat{y}_{t+j} \right) \right\}_{t} \right)
+\]
+
+\subsubsection{Order Replay}
+To test the suggestions, the 2025--26 year was replayed day by day as if the tool had been used. The year was split into five runs at breaks, because stock does not carry over a break. Each term started with one week of warm-up so that
+every weekday had history. Each run starts with enough stock to reach the first delivery plus safety stock. The replay then steps through the year one day at a time. Each morning, any delivery due that day is added to stock. On a supplier's order day, the tool is given the simulated stock and suggests an order using only sales from earlier days. The order is placed exactly as suggested and added to stock when it arrives. The day's estimated demand, scaled by the product's share and calibration factor, is then taken from stock. Any demand left over once stock runs out is recorded as unmet. The replay was run at the 80th, 90th, and 95th percentiles of safety stock.
+
+
+\section{Evaluation Metrics}
+Forecasts were scored separately for each milk category. With $e_d =
+\hat{y}_d - y_d$ the error on day $d$ and $n$ scored days:
+\begin{gather}
+    \text{MAE} = \tfrac{1}{n}\textstyle\sum_d |e_d|, \\
+    \text{RMSE} = \sqrt{\tfrac{1}{n}\textstyle\sum_d e_d^2}, \\
+    \text{MAPE} = \tfrac{100\%}{n}\textstyle\sum_d \tfrac{|e_d|}{y_d}, \\
+    \text{bias} = \tfrac{1}{n}\textstyle\sum_d e_d 
+\end{gather}
+
+MAE, RMSE, and MAPE are reported because they are the measures used in the reviewed studies. MAE was used in \cite{AzzahraSARMIA, DiryanaSudirman2025CustomerDP, MuhammadWeeklySalesForecasting2026, Jitjakool2024SalesAnalysis}, RMSE in \cite{AzzahraSARMIA, DiryanaSudirman2025CustomerDP, MuhammadWeeklySalesForecasting2026, Jitjakool2024SalesAnalysis, Dudek2022RFShortTerm}, and MAPE in \cite{DiryanaSudirman2025CustomerDP, MuhammadWeeklySalesForecasting2026, Jitjakool2024SalesAnalysis, Dudek2022RFShortTerm}. MAE is in ounces, the unit an order is placed in. RMSE weights large misses more heavily, which matters because one large miss can cause a stockout. MAPE allows comparison between categories of different sizes, but it grows large on low-demand days. For example, the early closure on September 25, 2026 accounts for about half of every model's Fall 2026 MAPE. Bias shows whether a model systematically over- or under-forecasts, which is the clearest sign of a shift in demand between years.
+Two test sets were used. On 2025-2026, each day was forecast walk-forward from earlier days only, and all moving averages were compared on the same 155 days. Fall 2026 was a held-out test of whether patterns learned from 2025-2026 carry over to a new year, scored on all 36 days and on the 16 days after the first three open weeks.
+Two other measures were considered and not used. Weighted absolute percentage error (WAPE) divides total absolute error by total actual demand, and it is the primary metric in the FreshRetailNet-50K evaluation \cite{wang2025FreshRetailNet}. Within one category its denominator is the same for every model, so WAPE ranks models the same way MAE does and adds only a percentage scale. $R^2$ reports the share of a test set's variance that a model explains. Its denominator is the variance of the test set itself, and the 2025--26 and Fall 2026 test sets have different variances, so $R^2$ cannot compare models across them on one scale.
+
+The order replay was scored per category by the share of demand left unmet, the number of stockout days (open days with any unmet demand), the average end-of-day stock in days of average demand, and orders per week by supplier.
+\section{Results and Discussion}
+
+\subsection{Dataset Characteristics}
+
+The Green Bean used an estimated 1{,}331 oz of dairy milk, 1{,}254 oz of non-dairy milk, and 185 oz of heavy cream per operating day in 2025--26, across about 480 drinks with milk. Demand follows a strong weekly cycle: Saturdays average 1{,}545 oz of total milk, about half the 3{,}060--3{,}234 oz of Monday through Thursday (Figure~\ref{fig:weekday}). Lattes and matcha lattes account for about three fifths of milk ounces, and 62\% of ounces come from drinks whose temperature had to be assumed (Figure~\ref{fig:sankey}).
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{Weekly Demand.png}
+    \caption{Average weekly demand pattern in 2025-2026 school year}
+    \label{fig:weekday}
+\end{figure}
+
+Supplier orders give an independent check on these estimates. Over 2025--26, the Green Bean bought 1.07 times the estimated dairy, 1.04 times the estimated heavy cream, and 1.36 times the estimated non-dairy milk, with nearly identical ratios in fall and spring (Figure~\ref{fig:calibration}). The dairy and cream estimates are therefore close. The remaining 4-7\% is consistent with untracked uses such as staff shift drinks. Conversely, the non-dairy gap of about 450 oz per day is steady through both terms, indicating that this gap is caused by something the receipts systematically miss. Possible causes include non-dairy substitutions that were not charged, milk in the Fundraiser Drinks, and larger pours or waste. A larger proportion of hot drinks among non-dairy drinks could also contribute. If every gap ounce came from hot drinks, about 40\% of unknown-temperature non-dairy drinks would be
+hot. For dairy, by the same calculation, at most 10\%.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{calibration.png}
+    \caption{Total milk delivered over each term (supplier invoices and order emails) compared with milk estimated from register logs.}
+    \label{fig:calibration}
+\end{figure}
+
+\subsection{Demand Forecasting}
+
+\subsubsection{Prediction Accuracy in 2025-2026}
+Same-weekday averages beat plain moving averages by about 30\% in MAE for dairy and non-dairy (Table~\ref{tab:ma}). A plain moving average does not account for the differences between a busy weekday and quiet weekend with limited hours. The 21-day average over-forecasts Saturday's total milk by about 1{,}270 oz and under-forecasts Monday through Wednesday by 400--540 oz. Its window length holds little significance, because every window mixes the same weekdays. Among same-weekday averages, each additional week helped less. Dairy MAE fell by about 23 oz from one to two weeks, 15 oz from two to three, and about 1 oz per week after that. Weighting recent weeks more did not help either, which suggests that week-to-week changes are mostly noise rather than trend.
+
+dow\_3 was chosen for the order tool since longer windows (4 and 5 weeks) gain minimal accuracy and need more warm-up at the start of each term. Biases were small (+5 to +22 oz).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Walk-forward error on 155 days of 2025--26: MAE in oz (MAPE).}
+\label{tab:ma}
+\begin{tabular}{lccc}
+\toprule
+Method & Dairy & Non-dairy & Heavy cream \\
+\midrule
+ma\_7  & 287 (25.8\%) & 291 (28.2\%) & 44.4 (38.0\%) \\
+ma\_14 & 287 (25.8\%) & 283 (27.8\%) & 45.0 (37.8\%) \\
+ma\_21 & 288 (26.0\%) & 282 (27.7\%) & 45.4 (38.5\%) \\
+dow\_1 & 236 (18.3\%) & 217 (18.0\%) & 43.2 (30.7\%) \\
+dow\_2 & 214 (17.2\%) & 189 (16.0\%) & 36.9 (27.8\%) \\
+dow\_3 & \textbf{201} (16.2\%) & \textbf{177} (15.0\%) & \textbf{36.5} (28.1\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Prediction Accuracy in Fall 2026}
+
+For dairy, the random forest with weather (RF-B) was the most accurate model in both the 36 day and 16 day windows, the only clear gain from a learned model (Table~\ref{tab:fall}). Adding the time-of-day split (RF-C) made it worse. In training, each day's own split carries information about that day. For example, an early closure has little demand after 2 pm. The forest learned to rely on this information: the time-of-day split received about 70\% of RF-C's dairy feature importance, while weekday fell from 65\% in RF-B to 13\%. At test time the split came from last year's matched day and carried no such information. To note, learned models lean on whatever is most predictive in training, even when that information will not be available at prediction time.
+
+For non-dairy, every model trained on 2025--26 over-forecast by about 250 oz per day, with bias nearly equal to MAE. The
+first three open weeks were easier to forecast than the rest for every model.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Fall 2026 error: MAE in oz (MAPE), bias in oz. All 36 days, last-year
+models only; and the 16 days from September 21 to October 6, all models.}
+\label{tab:fall}
+\begin{tabular}{lcc}
+\toprule
+Model & Dairy & Non-dairy \\
+\midrule
+\multicolumn{3}{l}{\emph{36 days}} \\
+dow\_3 last year & 231 (23.8\%), +14 & \textbf{259} (30.9\%), +245 \\
+RF-A calendar    & 249 (25.0\%), +106 & 275 (33.4\%), +266 \\
+RF-B + weather   & \textbf{198} (21.1\%), +73 & 265 (31.9\%), +253 \\
+RF-C + time of day & 222 (23.0\%), +89 & 265 (31.7\%), +261 \\
+\midrule
+\multicolumn{3}{l}{\emph{16 days}} \\
+dow\_3 last year & 259 (32.8\%), +84 & 260 (36.1\%), +245 \\
+RF-A calendar    & 281 (33.0\%), +184 & 302 (39.8\%), +296 \\
+RF-B + weather   & \textbf{224} (27.7\%), +80 & 280 (37.2\%), +265 \\
+RF-C + time of day & 251 (30.3\%), +140 & 284 (37.3\%), +280 \\
+dow\_3 current year & 264 (30.6\%), +35 & \textbf{187} (25.0\%), $-34$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Generalization Across Years}
+Estimated non-dairy use in fall 2026 was 21\% below the matched days of fall 2025, while dairy fell only 5\% (Figure~\ref{fig:yoy}). The drop appears in every week of the term, so it is a change in level rather than a few unusual days.
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{Year Over Year.png}
+    \caption{Shifts in demand between Fall 2025 and Fall 2026}
+    \label{fig:yoy}
+\end{figure}
+Possible explanations include a change in menu or
+prices, enrollment, or customers' preferences. No model trained on the 2025-26 school year can represent such a shift. In particular, a random forest can only predict values
+it saw in training (Section~\ref{sec:background}). The 3 week same-weekday average on current-year data captured the new demand pattern in its first three weeks. Compared to the version trained on last-year's demand, the current-year dow\_3 model had significantly lower non-dairy bias, $-34$ oz as opposed to  $+245$, and MAPE, 25.0\% vs.
+36.1\%. For a purchasing tool, adapting quickly to the current year matters more than the longer history a learned model can use.
+
+The September 25 early closure, with 350 oz of non-dairy demand, is about half of every model's MAPE on these 16 days. When September 25th is excluded, the current-year average's MAPE falls to 18.3\% for dairy and 13.2\% for non-dairy, which is close to its 2025--26 accuracy. The ranking of models is unchanged.
+
+\subsection{Order Suggestions}
+At the 90th percentile, the replayed orders left 1.1\% of dairy, 0.4\% of non-dairy, and 1.2\% of heavy cream demand unmet, while holding about one day of dairy and two days of non-dairy stock at the end of an average day (Table~\ref{tab:replay}). Raising the percentile trades stock for fewer stockouts: from p80 to p95, dairy's unmet share fell from 1.9\% to 0.6\% for about 0.2 more days of stock. Non-dairy holds more stock because Reliant delivers only twice a week, so each soy and coconut order covers up to five
+days. The tool placed about 4.0 Driftwood, 2.3 LAD, and 1.9 Reliant orders per week, matching the shop's current ordering rhythm. Because the replay uses estimated demand, has no pack
+rounding or storage limits, and was not compared with the purchasing manager's actual orders, these results show that the method is workable rather than how much it would reduce real stockouts.
+\begin{table}[htbp]
+\centering\small
+\caption{Order replay over 162 open days of 2025--26, by safety-stock
+percentile: unmet demand (\% of demand), stockout days, and average end-of-day
+stock (days of demand).}
+\label{tab:replay}
+\begin{tabular}{llccc}
+\toprule
+Category & Pct. & Unmet & Stockout days & Stock (days) \\
+\midrule
+Dairy       & p80 & 1.9\% & 19 & 0.8 \\
+            & p90 & 1.1\% & 11 & 0.9 \\
+            & p95 & 0.6\% &  8 & 1.0 \\
+Non-dairy   & p80 & 0.8\% & 10 & 1.9 \\
+            & p90 & 0.4\% &  6 & 2.1 \\
+            & p95 & 0.2\% &  3 & 2.3 \\
+Heavy cream & p80 & 2.0\% & 12 & 1.0 \\
+            & p90 & 1.2\% & 10 & 1.2 \\
+            & p95 & 0.6\% &  8 & 1.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations}
+\subsubsection{Estimated demand} Every ``actual'' value in this paper is an estimate built from recipes and receipts, not a measured amount of milk. Recipe ounces were measured once by the purchasing manager. The iced recipe was assumed for the 62\% of ounces whose temperature is unknown. Assuming the 62\% of ounces whose temperature is unknown to be hot instead would roughly double the demand prediction. This was ruled out during a feasibility check against order invoices but the exact ratio of hot to cold drinks, let alone which drinks exactly are hot or cold, cannot be determined. Additionally, which drink a modifier belongs to was inferred from receipt order, which some cashiers do not follow. Milk in rotating fundraiser drinks, Non Dairy charges with no drink on the receipt, and canceled orders were not counted. Calibration corrects the total level, but the 36\% non-dairy gap remains unexplained.
+
+\subsubsection{Forecasting} 
+Only one year of data was available for training, and
+observed temperatures were used where a real forecast would use predicted ones. RF-C was trained on each day's own time-of-day split but tested on last year's. No model can see a year-over-year shift in demand. The fall 2026 test covers only 36 days, and only 16 for the full comparison, so differences of a few percentage points between models hold limited significance.
+
+\subsubsection{Ordering} Safety stock was computed from the whole year's forecast errors, including days after each replayed order, so the replay is slightly optimistic. The errors are one-day-ahead, while orders look up to seven days
+ahead. The replay assumes stock is counted before opening and deliveries arrive before opening, whereas in reality Driftwood delivers by 9:30 am and LAD and Reliant by 2 pm. It does not account for pack rounding, storage limits, order minimums, or supplier outages. LAD quantities come from order requests, not invoices. The replay was not compared with the purchasing manager's actual orders.
+
+\subsection{Future Work}
+The largest source of uncertainty is temperature. The cheapest fix is a hot or iced button on the point-of-sale system, which would remove the main recipe assumption. Additionally, logs from years before 2025--26 would allow fairer tests of learned models and of year-over-year shifts. Exporting logs automatically, ideally through the point-of-sale system's API or scheduled batch exports (if these methods were implemented by the point-of-sale system' company), would let the tool run without manual downloads. Alternatively, an auto-clicker could automate the process within the constraints of downloading one by one. Furthermore, the replay should be completed with pack sizes, storage limits, order minimums, and real delivery times, and compared with the manager's actual orders and par levels. The usability of the project would also benefit from the development of a simple user interface. This interface would let the purchasing manager enter stock and see suggestions with their reasoning. Finally, the tool should be tested prospectively, by following its suggestions for a term and recording actual stockouts.
+
+\section{Ethical Considerations}
+
+The transaction logs Campus Dining exports contain students' names and account information. These were removed by a script before analysis, and the project works only with daily totals, never with individual customers. The data belongs to Campus Dining, which granted access for this project. The transaction logs are not published. The models in this project were fit to one shop's data. As Buolamwini argues, group-specific data can be more accurate for the group \cite{Buolamwini}, but the recipes, weekly pattern, and calibration factors here should not be assumed to hold for another coffee shop.
+
+Forecast errors do not affect everyone equally. A stockout falls on student baristas, who handle the disappointed customers, and on the customers themselves. Non-dairy shortages are particularly harmful as many non-dairy customers order it for lactose intolerance, allergies, or dietary reasons and have no substitute. Before calibration, the estimates undercounted non-dairy use by 36\%. A tool built on uncalibrated estimates would therefore have under-ordered non-dairy milk and negatively impacted customers with dietary-constraints.
+
+A suggested order can also be trusted too much. The deployment of algorithmic decision-making in institutional and commercial contexts raises well-documented concerns about whose values are encoded into a system and who bears the cost when it fails~\cite{Martin_2019}. In the context of a large-scale retailer, these concerns are acute: the people subject to inventory optimization decisions, workers whose schedules are set by demand forecasts, rarely participate in designing them. This project operates at a much smaller scale, with a single identifiable user who will interact directly with the system's recommendations and retain full authority over purchasing decisions. The tool shows how each number was reached using forecast, stock expected at arrival, and safety stock. Its suggestions can then be checked against the manager's own knowledge of events the data cannot see. 
+
+Finally, a forecasting tool is not the only fix. Regular inventory counts and a hot-or-iced button on the register are other potential changes that would improve
+ordering on their own, and would make any model better.
+
+Claude was used for help with code, data analysis, and editing. All
+modeling decisions, data rules, and interpretations were made and checked by
+the author.
+
+\section{Replication Instructions}
+The code is available at \url{https://github.com/haakso/greenbean-milk-demand}.
+It is written in Python (3.10 or later) with pandas, NumPy, scikit-learn,
+matplotlib, openpyxl, and pypdf, listed in \path{requirements.txt}. The random
+forests were trained with scikit-learn 1.7.2; other versions may build slightly
+different trees. The transaction logs, invoices, and order emails are private
+and not included. Placeholder folders describe the files each script expects,
+and the logs are available from Campus Dining on request. All scripts are in \path{src/} and run from the repository root, in
+this order (the README gives the exact commands):
+\begin{enumerate}
+  \item \path{clean_greenbean.py} removes student names and account balances
+        from the raw exports.
+  \item \path{parse_greenbean_logs.py} converts each daily log to milk ounces
+        per drink, \path{aggregate_daily_totals.py} sums them into daily
+        totals, and \path{make_loo_splits.py} builds the walk-forward splits.
+  \item \path{evaluate_moving_average.py} compares the moving averages.
+  \item For fall 2026, the parser and aggregator run on the fall logs, then
+        \path{calendar_features.py}, \path{fall2026_test.py} (\texttt{predict},
+        then \texttt{score}), and \path{fall2026_recent_dow3.py}. Scoring
+        refuses to run twice or on changed predictions.
+  \item \path{parse_invoices.py}, \path{parse_lad_emails.py}, and
+        \path{calibrate_from_orders.py} read supplier orders and compute shares
+        and calibration factors; \path{suggest_orders.py} builds the safety
+        stock table and suggests orders; \path{simulate_orders.py} runs the
+        replay.
+  \item \path{tests/test_parser_rules.py} (52 hand-built receipts) and
+        \path{tests/test_order_engine.py} (9 tests) check the milk rules and
+        order calculations.
+\end{enumerate}
+All ordering settings (supplier schedules, shares, calibration factors, and
+the safety-stock percentile) are in \path{src/order_config.py}.
+
+A business building a similar tool should choose a point-of-sale system that
+can export transactions automatically, record size and temperature as explicit
+options rather than add-on charges, keep supplier invoices in digital form, and
+count inventory regularly so that estimates can be checked against reality.
+
+\section{Code Architecture Overview}
+
+The system is a pipeline of scripts that pass CSV files to each other
+(Figure~\ref{fig:pipeline}), so every intermediate result can be inspected and
+each stage can be re-run on its own.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{pipeline_diagram.pdf}
+  \caption{Data flow through the system. Each box is a component, with the
+    data it produces; dashed boxes are private inputs. Components exchange CSV
+    files, so each stage can be inspected and re-run on its own.}
+  \label{fig:pipeline}
+\end{figure*}
+
+
+Table~\ref{tab:architecture} lists each component's inputs and outputs.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Main components with their inputs and outputs.}
+\label{tab:architecture}
+\begin{tabular}{p{2.1cm}p{2.5cm}p{2.7cm}}
+\toprule
+Component & Input & Output \\
+\midrule
+Privacy cleaning & Raw POS exports (XLSX) & Copies without names or balances \\
+Parser & Cleaned daily logs & One row per drink with milk oz and rule flags \\
+Aggregator & Drink rows & Daily dairy, non-dairy, cream oz \\
+Moving averages & Daily totals & Walk-forward forecasts and errors \\
+Random forests & Daily totals, calendar, weather & Frozen fall 2026 predictions, scores \\
+Order records & Invoices (PDF), LAD emails & Ordered oz per product \\
+Calibration & Ordered and estimated oz & Shares, calibration factors \\
+Order engine & Forecasts, stock, safety stock, settings & Suggested order per product \\
+Order replay & Daily totals, order engine & Stockouts, stock held, orders per week \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The parser processes one receipt at a time and finalizes all of a receipt's
+drinks together, so that modifiers can move between drinks under the defined rules. Every drink row records which rules affected it, so
+any daily total can be traced back to the receipts behind it. The order engine
+consists of pure functions with no file input or output: the command-line tool
+for the purchasing manager and the replay call the same functions, so the
+replay tests the same code the manager would use. Settings the manager may need
+to change, such as supplier days, shares, calibration factors, and the
+safety-stock percentile, are kept in a single configuration file.
+
+
+
+\printbibliography
+
+\appendix
+
+\end{document}
