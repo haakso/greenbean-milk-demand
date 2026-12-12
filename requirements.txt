@@ -1,0 +1,6 @@
+pandas>=2.3
+numpy>=2.2
+scikit-learn==1.7.2   # fixed: random forest predictions were frozen with this version
+matplotlib>=3.10
+openpyxl>=3.1         # reads the XLSX transaction logs
+pypdf>=7.1            # reads the supplier invoice PDFs

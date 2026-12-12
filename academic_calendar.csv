@@ -1,0 +1,14 @@
+year,type,name,start_date,end_date,greenbean_open,notes
+2025-26,term,Fall 2025,2025-08-26,2025-12-11,yes,
+2025-26,break,Fall break,2025-10-13,2025-10-14,no,
+2025-26,break,Thanksgiving break,2025-11-26,2025-11-28,no,
+2025-26,break,Winter break,2025-12-12,2026-01-19,no,
+2025-26,term,Spring 2026,2026-01-20,2026-05-08,yes,
+2025-26,break,Spring break,2026-03-09,2026-03-13,no,
+2025-26,closure,,,,no,single closed days (holidays etc.); add a row each
+2026-27,term,Fall 2026,2026-08-25,2026-12-10,yes,
+2026-27,break,Fall break,2026-10-15,2026-10-16,no,
+2026-27,break,Thanksgiving break,2026-11-25,2026-11-27,no,
+2026-27,break,Winter break,2026-12-11,2027-01-18,no,
+2026-27,term,Spring 2027,2027-01-19,2027-05-07,yes,
+2026-27,break,Spring break,2027-03-08,2027-03-12,no,

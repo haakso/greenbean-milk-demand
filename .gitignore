@@ -1,0 +1,25 @@
+# Private data: never commit (Campus Dining logs, supplier invoices, emails)
+data/*
+!data/README.md
+data_fall2026/*
+!data_fall2026/README.md
+order_records/*
+!order_records/README.md
+
+# Generated outputs (re-create by running the pipeline)
+greenbean_raw.csv
+greenbean_milk_usage.csv
+greenbean_daily_totals.csv
+parser_review_cases.csv
+orphan_non_dairy_charges.csv
+calendar_features.csv
+safety_stock_table.csv
+outputs_fall2026/
+order_records_parsed/
+splits/
+results/
+
+# System files
+__pycache__/
+*.pyc
+.DS_Store
